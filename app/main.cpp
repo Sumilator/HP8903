@@ -23,8 +23,8 @@
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include "stb_image_write.h"
 
-#include "font_roboto.h"   // generated at build time
-#include "font_b612mono.h"
+#include "font_heros_regular.h"
+#include "font_heros_bold.h"
 
 #include <cstdio>
 #include <vector>
@@ -113,15 +113,17 @@ int main(int, char**) {
 #endif
     ImFontConfig fc;
     fc.FontDataOwnedByAtlas = false;
-    io.Fonts->AddFontFromMemoryTTF((void*)kRobotoTtf, int(sizeof kRobotoTtf), 15.0f, &fc);
-    ImFont* label = io.Fonts->AddFontFromMemoryTTF((void*)kB612MonoTtf, int(sizeof kB612MonoTtf), 15.0f, &fc);
+    // Helvetica-style lettering throughout, like the instrument's panel.
+    ImFont* heros = io.Fonts->AddFontFromMemoryTTF((void*)kHerosRegular, int(sizeof kHerosRegular), 16.0f, &fc);
+    ImFont* herosBold = io.Fonts->AddFontFromMemoryTTF((void*)kHerosBold, int(sizeof kHerosBold), 16.0f, &fc);
+    io.FontDefault = heros;
 
     ImGui_ImplGlfw_InitForOpenGL(win, true);
     ImGui_ImplOpenGL3_Init(glsl);
 
     {
         App app;
-        app.setLabelFont(label);
+        app.setPanelFonts(heros, herosBold);
         bool fullscreen = false;
         int wx = 0, wy = 0, ww = 1280, wh = 800;
         auto setFullscreen = [&](bool on) {

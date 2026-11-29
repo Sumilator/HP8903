@@ -95,20 +95,20 @@ if(HP8903_BUILD_APP)
   target_compile_definitions(imgui PUBLIC GL_SILENCE_DEPRECATION)
   target_link_libraries(imgui PUBLIC glfw OpenGL::GL)
 
-  set(FONT_H ${CMAKE_BINARY_DIR}/generated/font_roboto.h)
-  add_custom_command(OUTPUT ${FONT_H}
-    COMMAND ${CMAKE_COMMAND} -DIN=${imgui_SOURCE_DIR}/misc/fonts/Roboto-Medium.ttf
-            -DOUT=${FONT_H} -DNAME=kRobotoTtf -P ${CMAKE_SOURCE_DIR}/cmake/embed.cmake
-    DEPENDS ${CMAKE_SOURCE_DIR}/cmake/embed.cmake)
+  # Fonts compiled into the binary: TeX Gyre Heros (Helvetica-style), as on HP panels.
+  set(HEROS_R_H ${CMAKE_BINARY_DIR}/generated/font_heros_regular.h)
+  set(HEROS_B_H ${CMAKE_BINARY_DIR}/generated/font_heros_bold.h)
+  add_custom_command(OUTPUT ${HEROS_R_H}
+    COMMAND ${CMAKE_COMMAND} -DIN=${CMAKE_SOURCE_DIR}/app/fonts/texgyreheros-regular.otf
+            -DOUT=${HEROS_R_H} -DNAME=kHerosRegular -P ${CMAKE_SOURCE_DIR}/cmake/embed.cmake
+    DEPENDS ${CMAKE_SOURCE_DIR}/cmake/embed.cmake ${CMAKE_SOURCE_DIR}/app/fonts/texgyreheros-regular.otf)
+  add_custom_command(OUTPUT ${HEROS_B_H}
+    COMMAND ${CMAKE_COMMAND} -DIN=${CMAKE_SOURCE_DIR}/app/fonts/texgyreheros-bold.otf
+            -DOUT=${HEROS_B_H} -DNAME=kHerosBold -P ${CMAKE_SOURCE_DIR}/cmake/embed.cmake
+    DEPENDS ${CMAKE_SOURCE_DIR}/cmake/embed.cmake ${CMAKE_SOURCE_DIR}/app/fonts/texgyreheros-bold.otf)
 
-  set(LABEL_H ${CMAKE_BINARY_DIR}/generated/font_b612mono.h)
-  add_custom_command(OUTPUT ${LABEL_H}
-    COMMAND ${CMAKE_COMMAND} -DIN=${CMAKE_SOURCE_DIR}/app/fonts/B612Mono-Regular.ttf
-            -DOUT=${LABEL_H} -DNAME=kB612MonoTtf -P ${CMAKE_SOURCE_DIR}/cmake/embed.cmake
-    DEPENDS ${CMAKE_SOURCE_DIR}/cmake/embed.cmake ${CMAKE_SOURCE_DIR}/app/fonts/B612Mono-Regular.ttf)
-
-  add_executable(HP8903 WIN32 MACOSX_BUNDLE app/main.cpp app/App.cpp ${FONT_H} ${LABEL_H})
-  target_include_directories(HP8903 PRIVATE ${CMAKE_BINARY_DIR}/generated)
+  add_executable(HP8903 WIN32 MACOSX_BUNDLE app/main.cpp app/App.cpp ${HEROS_R_H} ${HEROS_B_H})
+  target_include_directories(HP8903 PRIVATE ${CMAKE_BINARY_DIR}/generated ${CMAKE_SOURCE_DIR}/app)
   target_link_libraries(HP8903 PRIVATE hp8903core imgui)
   if(APPLE)
     set_target_properties(HP8903 PROPERTIES

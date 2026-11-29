@@ -3,6 +3,7 @@
 
 #include "imgui.h"
 #include "implot.h"
+#include "fonts/kern_heros.h"
 
 #include <algorithm>
 #include <cfloat>
@@ -86,12 +87,12 @@ std::vector<std::string> derivedLines(Measurement m, bool valid, double x,
             }
             if (m == Measurement::AcLevel && loadOhm > 0) {
                 const double w = x * x / loadOhm;
-                if (w < 1) std::snprintf(b, sizeof b, "%.3f mW into %g ohm", w * 1e3, loadOhm);
-                else std::snprintf(b, sizeof b, "%.3f W into %g ohm", w, loadOhm);
+                if (w < 1) std::snprintf(b, sizeof b, "%.3f mW into %g \u03A9", w * 1e3, loadOhm);
+                else std::snprintf(b, sizeof b, "%.3f W into %g \u03A9", w, loadOhm);
                 out.push_back(b);
             }
             if (m == Measurement::AcLevel && sourceV > 0 && x > 0) {
-                std::snprintf(b, sizeof b, "Gain %+.2f dB (x%.3f) re source", 20 * std::log10(x / sourceV),
+                std::snprintf(b, sizeof b, "Gain %+.2f dB (\u00D7%.3f) re source", 20 * std::log10(x / sourceV),
                               x / sourceV);
                 out.push_back(b);
             }
@@ -383,6 +384,68 @@ std::string hzDigits(double hz, std::string* unit) {
     return fmt4(hz);
 }
 
+
+// ---------------------------------------------------------------------------
+// HP front-panel lettering: Helvetica (TeX Gyre Heros), with the font's own
+// pair kerning and a little open letter spacing, as on the 8903's legends.
+// Dear ImGui doesn't kern, so text is laid out glyph by glyph here.
+struct HpRun { std::vector<std::string> glyphs; std::vector<float> x; float width = 0; };
+
+template <class Face>
+HpRun hpLayout(const Face& F, float size, const std::string& s) {
+    HpRun r;
+    ImFont* f = F.font ? F.font : ImGui::GetFont();
+    float x = 0;
+    uint32_t prev = 0;
+    for (size_t i = 0; i < s.size();) {
+        size_t n = 1;
+        const unsigned char c = (unsigned char)s[i];
+        if (c >= 0xF0) n = 4; else if (c >= 0xE0) n = 3; else if (c >= 0xC0) n = 2;
+        std::string g = s.substr(i, n);
+        const uint32_t cp = n == 1 ? c : 0;
+        if (prev && cp) {
+            auto it = F.kern.find((prev << 16) | cp);
+            if (it != F.kern.end()) x += it->second / kKernUnitsPerEm * size;
+        }
+        r.glyphs.push_back(g);
+        r.x.push_back(x);
+        x += f->CalcTextSizeA(size, FLT_MAX, 0, g.c_str()).x;
+        x += F.tracking * size;
+        prev = cp;
+        i += n;
+    }
+    r.width = r.glyphs.empty() ? 0 : x - F.tracking * size;
+    return r;
+}
+
+template <class Face>
+void hpDraw(ImDrawList* dl, const Face& F, float size, ImVec2 p, ImU32 col, const std::string& s) {
+    ImFont* f = F.font ? F.font : ImGui::GetFont();
+    HpRun r = hpLayout(F, size, s);
+    for (size_t i = 0; i < r.glyphs.size(); ++i)
+        if (r.glyphs[i] != " ")
+            dl->AddText(f, size, ImVec2(p.x + r.x[i], p.y), col, r.glyphs[i].c_str());
+}
+
+// Panel captions are set in capitals, except unit symbols, which HP prints
+// in their proper case (kHz, Hz, dB, mV).
+std::string hpCaps(const std::string& s) {
+    static const char* keep[] = {"kHz", "Hz", "dB", "dBV", "dBu", "dBm", "mV", "uV", "mW", "ppm", "kHz:", "Hz:"};
+    std::string out, tok;
+    auto flush = [&] {
+        bool k = false;
+        for (auto* u : keep) if (tok == u) k = true;
+        if (!k) for (auto& ch : tok) ch = char(std::toupper((unsigned char)ch));
+        out += tok;
+        tok.clear();
+    };
+    for (char ch : s) {
+        if (ch == ' ' || ch == '(' || ch == ')' || ch == '|' || ch == '=') { flush(); out += ch; }
+        else tok += ch;
+    }
+    flush();
+    return out;
+}
 }  // namespace
 
 // ===========================================================================
@@ -466,6 +529,17 @@ void App::selfTestStep() {
             monitoring_ = false;
             break;
     }
+}
+
+void App::setPanelFonts(ImFont* regular, ImFont* bold) {
+    auto load = [](HpFace& F, ImFont* f, const KernPair* k, size_t n, float tracking) {
+        F.font = f;
+        F.tracking = tracking;
+        for (size_t i = 0; i < n; ++i) F.kern[(uint32_t(k[i].a) << 16) | k[i].b] = k[i].adj;
+    };
+    // HP set the panel legends with fairly open spacing; the bold title tighter.
+    load(hpReg_, regular, kKernHerosRegular, std::size(kKernHerosRegular), 0.045f);
+    load(hpBold_, bold, kKernHerosBold, std::size(kKernHerosBold), 0.02f);
 }
 
 App::~App() {
@@ -1217,7 +1291,6 @@ void App::drawCrt(const ImVec2& size, bool big) {
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 p0 = ImGui::GetCursorScreenPos();
     const ImVec2 p1(p0.x + size.x, p0.y + size.y);
-    ImFont* f = labelFont_ ? labelFont_ : ImGui::GetFont();
 
     const ImU32 green = IM_COL32(80, 235, 120, 255);
     const ImU32 greenDim = IM_COL32(52, 165, 88, 255);
@@ -1230,15 +1303,20 @@ void App::drawCrt(const ImVec2& size, bool big) {
     const float W = size.x, H = size.y;
     const float pad = std::max(10.0f, std::min(W, H) * 0.035f);
     const float innerW = W - 2 * pad;
-    auto width = [&](float sz, const std::string& t) {
-        return f->CalcTextSizeA(sz, FLT_MAX, 0, t.c_str()).x;
-    };
+    // All panel text in HP's lettering: captions in capitals, units in
+    // their proper case. text()/width() use the regular weight, textB()/
+    // widthB() the bold.
+    auto width = [&](float sz, const std::string& t) { return hpLayout(hpReg_, sz, hpCaps(t)).width; };
+    auto widthB = [&](float sz, const std::string& t) { return hpLayout(hpBold_, sz, hpCaps(t)).width; };
     auto fit = [&](float want, const std::string& t, float maxW) {
         float w = width(want, t);
         return w > maxW ? want * maxW / w : want;
     };
     auto text = [&](bool draw, float sz, float x, float y, ImU32 col, const std::string& t) {
-        if (draw && !t.empty()) dl->AddText(f, sz, ImVec2(x, y), col, t.c_str());
+        if (draw && !t.empty()) hpDraw(dl, hpReg_, sz, ImVec2(x, y), col, hpCaps(t));
+    };
+    auto textB = [&](bool draw, float sz, float x, float y, ImU32 col, const std::string& t) {
+        if (draw && !t.empty()) hpDraw(dl, hpBold_, sz, ImVec2(x, y), col, hpCaps(t));
     };
 
     const float small = std::clamp(H * 0.04f, 12.0f, 34.0f);
@@ -1248,9 +1326,11 @@ void App::drawCrt(const ImVec2& size, bool big) {
     // ---------------- header
     float y = p0.y + pad;
     {
-        std::string left = "HP " + std::string(modelName_) + " AUDIO ANALYZER";
-        if (!connected_) left += "   NOT CONNECTED";
-        text(true, small, p0.x + pad, y, greenDim, left);
+        const std::string title = std::string(modelName_) + " AUDIO ANALYZER";
+        textB(true, small * 1.15f, p0.x + pad, y - small * 0.1f, greenDim, title);
+        if (!connected_)
+            text(true, small, p0.x + pad + widthB(small * 1.15f, title) + small * 1.5f, y, amber,
+                 "NOT CONNECTED");
         char r[48];
         if (running) std::snprintf(r, sizeof r, "RUN  %.1f rdg/s", s.rate);
         else std::snprintf(r, sizeof r, "HOLD");
@@ -1302,7 +1382,7 @@ void App::drawCrt(const ImVec2& size, bool big) {
         const float padIn = digitH * 0.16f;
         const float annSz = std::max(small * 0.9f, digitH * 0.20f);
         float colW = 0;
-        for (auto& a : annun) colW = std::max(colW, width(annSz, a));
+        for (auto& a : annun) colW = std::max(colW, widthB(annSz, a));
         const float dot = annSz * 0.32f;
         const float annW = cols * (dot * 2 + annSz * 0.35f + colW) + (cols - 1) * annSz * 0.8f;
         const float digitsW = ledDigitsWidth(L, cells);
@@ -1323,8 +1403,8 @@ void App::drawCrt(const ImVec2& size, bool big) {
                 if (on) dl->AddCircleFilled(ImVec2(ax + dot, ay), dot * 1.8f, ledScale(kLedBloom, 1, 22), 20);
                 dl->AddCircleFilled(ImVec2(ax + dot, ay), dot, on ? kLedOn : IM_COL32(58, 13, 11, 255), 20);
                 if (on) dl->AddCircleFilled(ImVec2(ax + dot * 0.85f, ay - dot * 0.15f), dot * 0.45f, ledScale(kLedCore, 1, 50), 12);
-                text(true, annSz, ax + dot * 2 + annSz * 0.35f, ay - annSz * 0.55f, on ? green : greenDim,
-                     annun[i]);
+                textB(true, annSz, ax + dot * 2 + annSz * 0.35f, ay - annSz * 0.55f, on ? green : greenDim,
+                      annun[i]);
             }
         }
         return ImVec2(w, lab * 1.3f + h);

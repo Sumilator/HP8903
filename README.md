@@ -95,8 +95,9 @@ tests/           packet-framing, parser and sweep tests (no hardware needed)
 ## Front-panel display
 
 The **Monitor** tab mirrors the 8903's front panel so it can be read from
-across the bench. Readings are red seven-segment LEDs, frequency on the left and
-the measurement on the right, and the other figures are in green. It shows a main reading plus an optional second one that
+across the bench. Readings are red seven-segment LEDs modelled on the 8903A's displays,
+frequency on the left and the measurement on the right. The other figures are
+in green, set in Helvetica-style capitals like the panel legends. It shows a main reading plus an optional second one that
 alternates with it (for example THD+N and AC level), and figures derived from
 them:
 
@@ -114,7 +115,9 @@ if an 8903A doesn't answer, the display shows the source frequency instead.
 
 GPL-2.0. The NI GPIB-USB protocol is ported from the Linux kernel driver
 `drivers/gpib/ni_usb/ni_usb_gpib.c`, © 2004 Frank Mori Hess, GPL-2.0.
-The B612 Mono font (app/fonts) is by The B612 Project Authors, SIL Open Font
-Licence 1.1 (see app/fonts/B612-OFL.txt).
+The panel lettering is TeX Gyre Heros (app/fonts), a Helvetica-style face like
+the one on HP's front panels, by the GUST e-foundry, under the GUST Font
+Licence (see app/fonts/GUST-FONT-LICENSE.txt). Its kerning is applied by the
+app (tools/gen_kern.py extracts it into app/fonts/kern_heros.h).
 The 8903 measurement sequences follow Pete Millett's VEE programs, as
 documented by pvdm's Python port. No code from either was copied.

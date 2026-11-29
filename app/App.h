@@ -15,6 +15,7 @@
 #include <atomic>
 #include <cmath>
 #include <deque>
+#include <unordered_map>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -41,7 +42,9 @@ public:
     // Developer self-test: HP8903_SELFTEST=fr|thd|volt|power|monitor drives
     // the UI against the simulator, screenshots, then asks to quit.
     bool selfTestDone() const { return selfTestDone_; }
-    void setLabelFont(ImFont* f) { labelFont_ = f; }
+    // Panel lettering: Helvetica-style regular and bold (TeX Gyre Heros)
+    // with kerning and HP-style letter spacing applied by the app.
+    void setPanelFonts(ImFont* regular, ImFont* bold);
     // Main loop polls these to switch OS full-screen on/off.
     bool takeFullscreenToggle() { bool t = fullscreenToggle_; fullscreenToggle_ = false; return t; }
     bool bigDisplay() const { return bigDisplay_; }
@@ -135,7 +138,12 @@ private:
     void drawCrt(const ImVec2& size, bool big);
     bool bigDisplay_ = false;
     bool fullscreenToggle_ = false;
-    ImFont* labelFont_ = nullptr;   // B612 Mono, for the green panel text
+    struct HpFace {
+        ImFont* font = nullptr;
+        std::unordered_map<uint32_t, int16_t> kern;   // (a<<16|b) -> 1/1000 em
+        float tracking = 0;                           // extra em per glyph
+    };
+    HpFace hpReg_, hpBold_;
 
     // Instrument naming (8903A: H1 = 400 Hz HP, H2 = optional weighting)
     char h1Name_[32] = "400 Hz HP";
