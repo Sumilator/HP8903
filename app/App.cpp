@@ -1306,8 +1306,9 @@ void App::drawCrt(const ImVec2& size, bool big) {
     const ImU32 amber = IM_COL32(255, 176, 64, 255);      // warnings
     const ImU32 annOn = IM_COL32(238, 236, 228, 255);     // annunciator label, lit
     const ImU32 annOff = IM_COL32(120, 116, 108, 255);    // annunciator label, unlit
-    const ImU32 band = IM_COL32(72, 67, 56, 255);         // HP beige highlight, dark-mode
-    const ImU32 bandEdge = IM_COL32(92, 86, 72, 255);
+    const ImU32 band = IM_COL32(60, 61, 64, 255);         // highlight band, neutral grey
+    const ImU32 bandEdge = IM_COL32(80, 81, 85, 255);
+    const ImU32 figure = IM_COL32(252, 247, 232, 255);    // the readings themselves
 
     dl->AddRectFilled(p0, p1, IM_COL32(36, 36, 38, 255), 8.0f);
     dl->AddRect(p0, p1, IM_COL32(60, 60, 64, 255), 8.0f, 0, 1.5f);
@@ -1329,6 +1330,65 @@ void App::drawCrt(const ImVec2& size, bool big) {
     };
     auto textB = [&](bool draw, float sz, float x, float y, ImU32 col, const std::string& t) {
         if (draw && !t.empty()) hpDraw(dl, hpBold_, sz, ImVec2(x, y), col, hpCaps(t));
+    };
+    // Readout line with the figures emphasised: a token containing a digit,
+    // plus the unit that follows it, is drawn bold and brighter; the words
+    // around it stay regular in `col`.
+    auto richSegments = [&](const std::string& line) {
+        static const char* units[] = {"dB", "dBV", "dBu", "dBm", "V", "mV", "uV", "W", "mW", "%",
+                                      "ppm", "Hz", "kHz", "\u03A9", "rdg/s", "RDG/S"};
+        std::vector<std::pair<std::string, bool>> segs;   // text, emphasised
+        auto push = [&](const std::string& t, bool em) {
+            if (t.empty()) return;
+            if (!segs.empty() && segs.back().second == em) segs.back().first += t;
+            else segs.push_back({t, em});
+        };
+        bool prevFigure = false;
+        size_t i = 0;
+        while (i < line.size()) {
+            const size_t j = line.find(' ', i);
+            std::string tok = line.substr(i, j == std::string::npos ? std::string::npos : j - i);
+            std::string lead, trail;
+            while (!tok.empty() && (tok[0] == '(' || tok[0] == '|')) { lead += tok[0]; tok.erase(0, 1); }
+            while (!tok.empty() && (tok.back() == ')' || tok.back() == ',')) { trail.insert(0, 1, tok.back()); tok.pop_back(); }
+            bool hasDigit = false;
+            for (char c : tok) hasDigit |= (c >= '0' && c <= '9');
+            bool isUnit = false;
+            for (auto* u : units) isUnit |= (tok == u);
+            const bool em = hasDigit || (isUnit && prevFigure);
+            push(lead, false);
+            push(tok, em);
+            push(trail, false);
+            prevFigure = hasDigit || (isUnit && prevFigure);
+            if (j == std::string::npos) break;
+            push(" ", em && false);
+            i = j + 1;
+        }
+        return segs;
+    };
+    auto richWidth = [&](float sz, const std::string& line) {
+        float w = 0;
+        for (auto& sg : richSegments(line))
+            w += (sg.second ? hpLayout(hpBold_, sz, hpCaps(sg.first)) : hpLayout(hpReg_, sz, hpCaps(sg.first))).width
+                 + hpReg_.tracking * sz;
+        return w;
+    };
+    auto rich = [&](bool draw, float sz, float x, float y, ImU32 col, const std::string& line) {
+        if (!draw) return;
+        for (auto& sg : richSegments(line)) {
+            const std::string t = hpCaps(sg.first);
+            if (sg.second) {
+                hpDraw(dl, hpBold_, sz, ImVec2(x, y), figure, t);
+                x += hpLayout(hpBold_, sz, t).width + hpReg_.tracking * sz;
+            } else {
+                hpDraw(dl, hpReg_, sz, ImVec2(x, y), col, t);
+                x += hpLayout(hpReg_, sz, t).width + hpReg_.tracking * sz;
+            }
+        }
+    };
+    auto fitRich = [&](float want, const std::string& t, float maxW) {
+        float w = richWidth(want, t);
+        return w > maxW ? want * maxW / w : want;
     };
 
     const float small = std::clamp(H * 0.04f, 12.0f, 34.0f);
@@ -1374,7 +1434,7 @@ void App::drawCrt(const ImVec2& size, bool big) {
                         av = displayValue(m1, s.sum / s.n, &u);
             std::snprintf(b, sizeof b, "MIN %s   MAX %s   AVG %s %s   (%d)", mn.c_str(), mx.c_str(),
                           av.c_str(), u.c_str(), s.n);
-            lines.push_back({b, green});
+            lines.push_back({b, greenDim});
         }
         if (s.cfg.sourceOn)
             std::snprintf(b, sizeof b, "SOURCE %.4f V  %s   |  %s  |  %s", s.cfg.level,
@@ -1385,14 +1445,14 @@ void App::drawCrt(const ImVec2& size, bool big) {
         const float bandW = innerW - small * 0.9f;
         std::vector<float> sizes;
         float h = 0;
-        for (auto& l : lines) { sizes.push_back(fit(small, l.first, bandW)); h += sizes.back() * 1.35f; }
+        for (auto& l : lines) { sizes.push_back(fitRich(small, l.first, bandW)); h += sizes.back() * 1.35f; }
         h -= sizes.back() * 0.35f;
         footerTop -= h + small * 0.3f;
         const float bx = p0.x + pad + small * 0.45f;
         bandRect(true, bx, footerTop, bandW, h);
         float ly = footerTop;
         for (size_t i = 0; i < lines.size(); ++i) {
-            text(true, sizes[i], bx, ly, lines[i].second, lines[i].first);
+            rich(true, sizes[i], bx, ly, lines[i].second, lines[i].first);
             ly += sizes[i] * 1.35f;
         }
         footerTop -= small * 0.9f;
@@ -1491,14 +1551,15 @@ void App::drawCrt(const ImVec2& size, bool big) {
                 std::vector<float> sizes;
                 float h = 0;
                 for (auto& l : lines) {
-                    sizes.push_back(fit(small * 1.1f * std::max(k, 0.6f), l.first, colW));
+                    sizes.push_back(fitRich(small * 1.1f * std::max(k, 0.6f), l.first, colW));
                     h += sizes.back() * 1.3f;
                 }
                 h -= sizes.back() * 0.3f;
                 dy += small * 0.3f;
                 bandRect(draw, bx, dy, colW, h);
                 for (size_t i = 0; i < lines.size(); ++i) {
-                    text(draw, sizes[i], bx, dy, lines[i].second, lines[i].first);
+                    if (lines[i].second == amber) text(draw, sizes[i], bx, dy, amber, lines[i].first);
+                    else rich(draw, sizes[i], bx, dy, greenDim, lines[i].first);
                     dy += sizes[i] * 1.3f;
                 }
                 dy += small * 0.3f;
@@ -1526,14 +1587,14 @@ void App::drawCrt(const ImVec2& size, bool big) {
                 std::vector<float> sizes;
                 float h = 0;
                 for (auto& l : lines2) {
-                    sizes.push_back(fit(small * 1.05f * std::max(k, 0.6f), l, bw));
+                    sizes.push_back(fitRich(small * 1.05f * std::max(k, 0.6f), l, bw));
                     h += sizes.back() * 1.3f;
                 }
                 h -= sizes.back() * 0.3f;
                 ly += small * 0.7f;
                 bandRect(draw, bx, ly, bw, h);
                 for (size_t i = 0; i < lines2.size(); ++i) {
-                    text(draw, sizes[i], bx, ly, green, lines2[i]);
+                    rich(draw, sizes[i], bx, ly, greenDim, lines2[i]);
                     ly += sizes[i] * 1.3f;
                 }
                 ly += small * 0.3f;
