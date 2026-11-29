@@ -216,14 +216,6 @@ float ledRand(uint32_t x) {
     return (x & 0xFFFF) / 65535.0f;
 }
 
-void ledQuad(ImDrawList* dl, const ImVec2 q[4], const ImU32 c[4]) {
-    dl->PrimReserve(6, 4);
-    const ImVec2 uv = ImGui::GetFontTexUvWhitePixel();
-    const ImDrawIdx i0 = ImDrawIdx(dl->_VtxCurrentIdx);
-    dl->PrimWriteIdx(i0); dl->PrimWriteIdx(ImDrawIdx(i0 + 1)); dl->PrimWriteIdx(ImDrawIdx(i0 + 2));
-    dl->PrimWriteIdx(i0); dl->PrimWriteIdx(ImDrawIdx(i0 + 2)); dl->PrimWriteIdx(ImDrawIdx(i0 + 3));
-    for (int k = 0; k < 4; ++k) dl->PrimWriteVtx(q[k], uv, c[k]);
-}
 
 // pass 0: bloom (lit segments only); pass 1: segment body.
 void ledSegment(ImDrawList* dl, const Led& L, ImVec2 o, int seg, bool lit, uint32_t seed, int pass) {
@@ -257,29 +249,58 @@ void ledSegment(ImDrawList* dl, const Led& L, ImVec2 o, int seg, bool lit, uint3
         quad(x0, x1, y0, y1, kLedUnlit);
         return;
     }
-    // Body: each corner a little brighter or dimmer, so the segment is
-    // faintly uneven along its length the way real LED segments are.
-    const float base = 0.86f + 0.10f * ledRand(seed * 7 + 1);
-    ImU32 c[4];
-    for (int k = 0; k < 4; ++k)
-        c[k] = ledScale(kLedOn, base * (0.90f + 0.12f * ledRand(seed * 7 + 2 + k)));
-    const ImVec2 q[4] = {P(x0, y0), P(x1, y0), P(x1, y1), P(x0, y1)};
-    ledQuad(dl, q, c);
-    // Hotspot: a brighter core along the middle of the segment, off-centre
-    // by a random amount.
+    // Lit segment, built as the moulded light pipe looks: darker at the
+    // edges, a diffuse brighter centre, and small fixed flaws in the
+    // moulding. Every layer is an anti-aliased polygon, so slanted edges
+    // stay smooth.
     const bool horiz = (x1 - x0) > (y1 - y0);
-    const float shift = (ledRand(seed * 7 + 6) - 0.5f) * 0.25f;
-    const int a = 22 + int(26 * ledRand(seed * 13 + 3));
-    if (horiz) {
-        const float len = x1 - x0, c0 = x0 + len * (0.12f + shift), c1 = x1 - len * (0.12f - shift);
-        const float th = (y1 - y0) * 0.38f, yc = (y0 + y1) * 0.5f;
-        quad(c0, c1, yc - th, yc + th, ledScale(kLedCore, 1, a));
-    } else {
-        const float len = y1 - y0, c0 = y0 + len * (0.12f + shift), c1 = y1 - len * (0.12f - shift);
-        const float th = (x1 - x0) * 0.38f, xc = (x0 + x1) * 0.5f;
-        quad(xc - th, xc + th, c0, c1, ledScale(kLedCore, 1, a));
+    const float len = horiz ? x1 - x0 : y1 - y0;
+    const float thick = horiz ? y1 - y0 : x1 - x0;
+    const float base = 0.84f + 0.12f * ledRand(seed * 7 + 1);     // per-segment brightness
+    quad(x0, x1, y0, y1, ledScale(kLedOn, base * 0.86f));          // edge tone
+    // Centre of the bright area wanders a little per segment.
+    const float alongShift = (ledRand(seed * 7 + 6) - 0.5f) * 0.18f * len;
+    const float acrossShift = (ledRand(seed * 7 + 5) - 0.5f) * 0.12f * thick;
+    // Layer: inset `a` along the length and `c` across the thickness
+    // (fractions of half-size), with colour toward the core.
+    auto layer = [&](float a, float c, ImU32 col) {
+        const float la = len * 0.5f * a, tc = thick * 0.5f * c;
+        if (horiz) {
+            const float cx = (x0 + x1) * 0.5f + alongShift, cy = (y0 + y1) * 0.5f + acrossShift;
+            quad(std::max(x0, cx - (len * 0.5f - la)), std::min(x1, cx + (len * 0.5f - la)),
+                 std::max(y0, cy - (thick * 0.5f - tc)), std::min(y1, cy + (thick * 0.5f - tc)), col);
+        } else {
+            const float cx = (x0 + x1) * 0.5f + acrossShift, cy = (y0 + y1) * 0.5f + alongShift;
+            quad(std::max(x0, cx - (thick * 0.5f - tc)), std::min(x1, cx + (thick * 0.5f - tc)),
+                 std::max(y0, cy - (len * 0.5f - la)), std::min(y1, cy + (len * 0.5f - la)), col);
+        }
+    };
+    layer(0.00f, 0.18f, ledScale(kLedOn, base * 0.96f));
+    layer(0.06f, 0.36f, ledScale(kLedOn, base * 1.04f));
+    const int coreA = 36 + int(18 * ledRand(seed * 13 + 3));
+    layer(0.14f, 0.52f, ledScale(kLedCore, 1, coreA));
+    layer(0.26f, 0.68f, ledScale(kLedCore, 1, coreA));
+    layer(0.40f, 0.80f, ledScale(kLedCore, 1, coreA / 2 + 8));
+
+    // Moulding flaws: one or two faint streaks across the segment at fixed
+    // places, some a touch brighter, some a touch darker.
+    const int flaws = 1 + int(ledRand(seed * 17 + 9) * 1.99f);
+    for (int k = 0; k < flaws; ++k) {
+        const float pos = 0.15f + 0.7f * ledRand(seed * 31 + 11 + k);       // along the segment
+        const float wdt = len * (0.025f + 0.04f * ledRand(seed * 37 + 13 + k));
+        const bool brighter = ledRand(seed * 41 + 17 + k) > 0.45f;
+        const ImU32 col = brighter ? ledScale(kLedCore, 1, 22) : ledScale(IM_COL32(60, 8, 4, 255), 1, 30);
+        const float ins = thick * 0.14f;
+        if (horiz) {
+            const float xc = x0 + len * pos;
+            quad(xc - wdt, xc + wdt, y0 + ins, y1 - ins, col);
+        } else {
+            const float yc = y0 + len * pos;
+            quad(x0 + ins, x1 - ins, yc - wdt, yc + wdt, col);
+        }
     }
 }
+
 
 // Draws `cells` digit cells from `o` (top-left of the first cell). `s` may
 // start with '-'. The 8903A's decimal points sit at the bottom LEFT of a
