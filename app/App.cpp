@@ -1352,9 +1352,8 @@ void App::drawCrt(const ImVec2& size, bool big) {
     auto textB = [&](bool draw, float sz, float x, float y, ImU32 col, const std::string& t) {
         if (draw && !t.empty()) hpDraw(dl, hpBold_, sz, ImVec2(x, y), col, hpCaps(t));
     };
-    // Readout line with the figures emphasised: a token containing a digit,
-    // plus the unit that follows it, is drawn bold and brighter; the words
-    // around it stay regular in `col`.
+    // Readout line with the figures emphasised: tokens containing a digit
+    // are drawn bold and brighter; units and words stay regular in `col`.
     auto richSegments = [&](const std::string& line) {
         static const char* units[] = {"dB", "dBV", "dBu", "dBm", "V", "mV", "uV", "W", "mW", "%",
                                       "ppm", "Hz", "kHz", "\u03A9", "rdg/s", "RDG/S"};
@@ -1376,7 +1375,8 @@ void App::drawCrt(const ImVec2& size, bool big) {
             for (char c : tok) hasDigit |= (c >= '0' && c <= '9');
             bool isUnit = false;
             for (auto* u : units) isUnit |= (tok == u);
-            const bool em = hasDigit || (isUnit && prevFigure);
+            const bool em = hasDigit;   // only the numbers; units stay regular
+            (void)isUnit; (void)prevFigure;
             push(lead, false);
             push(tok, em);
             push(trail, false);
