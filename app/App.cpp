@@ -1299,16 +1299,18 @@ void App::drawCrt(const ImVec2& size, bool big) {
     const ImVec2 p0 = ImGui::GetCursorScreenPos();
     const ImVec2 p1(p0.x + size.x, p0.y + size.y);
 
-    // HP front panel: cream face, black legends. The LED windows stay dark,
-    // with off-white annunciator labels as on the instrument.
-    const ImU32 green = IM_COL32(22, 22, 22, 255);        // main legend ink (black)
-    const ImU32 greenDim = IM_COL32(72, 70, 66, 255);     // secondary legends
-    const ImU32 amber = IM_COL32(176, 60, 14, 255);       // warnings, legible on cream
+    // Dark panel with cream lettering. Text readouts sit on darker-beige
+    // bands, after the grey-beige legend strips on the 8903's front panel.
+    const ImU32 green = IM_COL32(232, 225, 204, 255);     // cream ink (main)
+    const ImU32 greenDim = IM_COL32(170, 163, 143, 255);  // cream ink (secondary)
+    const ImU32 amber = IM_COL32(255, 176, 64, 255);      // warnings
     const ImU32 annOn = IM_COL32(238, 236, 228, 255);     // annunciator label, lit
-    const ImU32 annOff = IM_COL32(150, 148, 142, 255);    // annunciator label, unlit
+    const ImU32 annOff = IM_COL32(120, 116, 108, 255);    // annunciator label, unlit
+    const ImU32 band = IM_COL32(72, 67, 56, 255);         // HP beige highlight, dark-mode
+    const ImU32 bandEdge = IM_COL32(92, 86, 72, 255);
 
-    dl->AddRectFilled(p0, p1, IM_COL32(221, 216, 201, 255), 8.0f);
-    dl->AddRect(p0, p1, IM_COL32(170, 165, 150, 255), 8.0f, 0, 1.5f);
+    dl->AddRectFilled(p0, p1, IM_COL32(36, 36, 38, 255), 8.0f);
+    dl->AddRect(p0, p1, IM_COL32(60, 60, 64, 255), 8.0f, 0, 1.5f);
 
     const float W = size.x, H = size.y;
     const float pad = std::max(10.0f, std::min(W, H) * 0.035f);
@@ -1330,6 +1332,13 @@ void App::drawCrt(const ImVec2& size, bool big) {
     };
 
     const float small = std::clamp(H * 0.04f, 12.0f, 34.0f);
+    // A beige highlight band behind a block of readout lines.
+    auto bandRect = [&](bool draw, float x, float y, float w, float h) {
+        if (!draw || h <= 0) return;
+        const float bx = small * 0.45f, by = small * 0.3f;
+        dl->AddRectFilled(ImVec2(x - bx, y - by), ImVec2(x + w + bx, y + h + by), band, 3.0f);
+        dl->AddRect(ImVec2(x - bx, y - by), ImVec2(x + w + bx, y + h + by), bandEdge, 3.0f, 0, 1.0f);
+    };
     const char* lps[] = {"LP off", "30 kHz LP", "80 kHz LP"};
     const std::string hpName = s.cfg.hp == PlugIn::Off ? "HP off" : s.cfg.hp == PlugIn::Left ? h1 : h2;
 
@@ -1353,18 +1362,11 @@ void App::drawCrt(const ImVec2& size, bool big) {
         y += small * 1.6f;
     }
 
-    // ---------------- footer, bottom-up
+    // ---------------- footer (statistics + settings), bottom-up, on a band
     float footerTop = p1.y - pad;
     {
         char b[220];
-        if (s.cfg.sourceOn)
-            std::snprintf(b, sizeof b, "SOURCE %.4f V  %s   |  %s  |  %s", s.cfg.level,
-                          fmtHz(s.cfg.freq).c_str(), lps[int(s.cfg.lp)], hpName.c_str());
-        else
-            std::snprintf(b, sizeof b, "SOURCE OFF   |  %s  |  %s", lps[int(s.cfg.lp)], hpName.c_str());
-        float sz = fit(small, b, innerW);
-        footerTop -= sz;
-        text(true, sz, p0.x + pad, footerTop, greenDim, b);
+        std::vector<std::pair<std::string, ImU32>> lines;
         if (s.n > 1) {
             const Measurement m1 = kMonitorModes[s.cfg.meas].m;
             std::string u;
@@ -1372,11 +1374,28 @@ void App::drawCrt(const ImVec2& size, bool big) {
                         av = displayValue(m1, s.sum / s.n, &u);
             std::snprintf(b, sizeof b, "MIN %s   MAX %s   AVG %s %s   (%d)", mn.c_str(), mx.c_str(),
                           av.c_str(), u.c_str(), s.n);
-            sz = fit(small, b, innerW);
-            footerTop -= sz * 1.35f;
-            text(true, sz, p0.x + pad, footerTop, green, b);
+            lines.push_back({b, green});
         }
-        footerTop -= small * 0.5f;
+        if (s.cfg.sourceOn)
+            std::snprintf(b, sizeof b, "SOURCE %.4f V  %s   |  %s  |  %s", s.cfg.level,
+                          fmtHz(s.cfg.freq).c_str(), lps[int(s.cfg.lp)], hpName.c_str());
+        else
+            std::snprintf(b, sizeof b, "SOURCE OFF   |  %s  |  %s", lps[int(s.cfg.lp)], hpName.c_str());
+        lines.push_back({b, greenDim});
+        const float bandW = innerW - small * 0.9f;
+        std::vector<float> sizes;
+        float h = 0;
+        for (auto& l : lines) { sizes.push_back(fit(small, l.first, bandW)); h += sizes.back() * 1.35f; }
+        h -= sizes.back() * 0.35f;
+        footerTop -= h + small * 0.3f;
+        const float bx = p0.x + pad + small * 0.45f;
+        bandRect(true, bx, footerTop, bandW, h);
+        float ly = footerTop;
+        for (size_t i = 0; i < lines.size(); ++i) {
+            text(true, sizes[i], bx, ly, lines[i].second, lines[i].first);
+            ly += sizes[i] * 1.35f;
+        }
+        footerTop -= small * 0.9f;
     }
 
     // One display: black-red window, four digit cells, annunciator column(s).
@@ -1458,20 +1477,32 @@ void App::drawCrt(const ImVec2& size, bool big) {
                                    u1, e1, 4, 2);
         yy += std::max(lsz.y, rsz.y) + small * 0.6f;
 
-        // Derived figures for the main reading, under the right display.
+        // Derived figures for the main reading, under the right display, on a band.
         float dy = yy;
-        const float colW = std::max(rsz.x, innerW - (rx - x));
-        if (e1 && !s.v1.raw.empty()) {
-            const std::string t = "instrument returned " + s.v1.raw;
-            const float dsz = fit(small * 1.1f * std::max(k, 0.6f), t, colW);
-            text(draw, dsz, rx, dy, amber, t);
-            dy += dsz * 1.3f;
-        }
-        for (auto& line : derivedLines(m1, s.v1.valid, s.v1.value, s.cfg.sourceOn ? s.cfg.level : 0,
-                                       s.cfg.loadOhm)) {
-            const float dsz = fit(small * 1.15f * std::max(k, 0.6f), line, colW);
-            text(draw, dsz, rx, dy, green, line);
-            dy += dsz * 1.3f;
+        const float colW = std::max(rsz.x, innerW - (rx - x)) - small * 0.9f;
+        {
+            std::vector<std::pair<std::string, ImU32>> lines;
+            if (e1 && !s.v1.raw.empty()) lines.push_back({"instrument returned " + s.v1.raw, amber});
+            for (auto& line : derivedLines(m1, s.v1.valid, s.v1.value, s.cfg.sourceOn ? s.cfg.level : 0,
+                                           s.cfg.loadOhm))
+                lines.push_back({line, green});
+            if (!lines.empty()) {
+                const float bx = rx + small * 0.45f;
+                std::vector<float> sizes;
+                float h = 0;
+                for (auto& l : lines) {
+                    sizes.push_back(fit(small * 1.1f * std::max(k, 0.6f), l.first, colW));
+                    h += sizes.back() * 1.3f;
+                }
+                h -= sizes.back() * 0.3f;
+                dy += small * 0.3f;
+                bandRect(draw, bx, dy, colW, h);
+                for (size_t i = 0; i < lines.size(); ++i) {
+                    text(draw, sizes[i], bx, dy, lines[i].second, lines[i].first);
+                    dy += sizes[i] * 1.3f;
+                }
+                dy += small * 0.3f;
+            }
         }
 
         // Row 2: second reading, smaller, under the left display.
@@ -1488,12 +1519,24 @@ void App::drawCrt(const ImVec2& size, bool big) {
                 dh2 *= 0.98f * lsz.x / w2;
             }
             ly += display(draw, x, ly, dh2, kMonitorModes[s.cfg.meas2].label, d2, rightAnn, 2, u2, e2, 4, 3).y;
-            ly += small * 0.4f;
-            for (auto& line : derivedLines(m2, s.v2.valid, s.v2.value,
-                                           s.cfg.sourceOn ? s.cfg.level : 0, s.cfg.loadOhm)) {
-                const float dsz = fit(small * 1.05f * std::max(k, 0.6f), line, lsz.x);
-                text(draw, dsz, x, ly, green, line);
-                ly += dsz * 1.3f;
+            auto lines2 = derivedLines(m2, s.v2.valid, s.v2.value, s.cfg.sourceOn ? s.cfg.level : 0,
+                                       s.cfg.loadOhm);
+            if (!lines2.empty()) {
+                const float bw = lsz.x - small * 0.9f, bx = x + small * 0.45f;
+                std::vector<float> sizes;
+                float h = 0;
+                for (auto& l : lines2) {
+                    sizes.push_back(fit(small * 1.05f * std::max(k, 0.6f), l, bw));
+                    h += sizes.back() * 1.3f;
+                }
+                h -= sizes.back() * 0.3f;
+                ly += small * 0.7f;
+                bandRect(draw, bx, ly, bw, h);
+                for (size_t i = 0; i < lines2.size(); ++i) {
+                    text(draw, sizes[i], bx, ly, green, lines2[i]);
+                    ly += sizes[i] * 1.3f;
+                }
+                ly += small * 0.3f;
             }
         }
         return std::max(dy, ly) - y;
@@ -1582,7 +1625,7 @@ void App::drawMonitor() {
                           ImPlotAxisFlags_AutoFit, ImPlotAxisFlags_AutoFit);
         if (!monHistory_.empty()) {
             ImPlotSpec sp;
-            sp.LineColor = ImVec4(0.35f, 1.0f, 0.5f, 1);
+            sp.LineColor = ImVec4(0.91f, 0.88f, 0.80f, 1);   // cream, as the panel text
             sp.LineWeight = 1.5f;
             ImPlot::PlotLine("history", monHistory_.data(), int(monHistory_.size()), 1.0, 0.0, sp);
         }
