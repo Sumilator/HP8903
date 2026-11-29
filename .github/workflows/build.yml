@@ -60,15 +60,19 @@ jobs:
         run: |
           gh release delete latest --yes --cleanup-tag || true
           sleep 5   # let the tag deletion settle before re-creating it
-          gh release create latest dist/HP8903-mac.zip dist/hp8903-cli \
+          short=$(echo ${{ github.sha }} | cut -c1-7)
+          # versioned names, so each download is distinct from the last
+          mv dist/HP8903-mac.zip "dist/HP8903-mac-$short.zip"
+          mv dist/hp8903-cli "dist/hp8903-cli-$short"
+          gh release create latest "dist/HP8903-mac-$short.zip" "dist/hp8903-cli-$short" \
             --target "${{ github.sha }}" --prerelease \
             --title "Latest build ($(echo ${{ github.sha }} | cut -c1-7))" \
             --notes "Automatic build of main. Universal (Intel + Apple silicon), macOS 10.13+.
 
-          1. Download HP8903-mac.zip, unzip, move HP8903.app to Applications.
+          1. Download HP8903-mac-<version>.zip, unzip, move HP8903.app to Applications.
           2. Once, in Terminal: xattr -dr com.apple.quarantine /Applications/HP8903.app
           3. Open it. Pick 'Simulated HP 8903' to try it without hardware.
 
-          hp8903-cli is the command-line tester (chmod +x hp8903-cli first)."
+          hp8903-cli-<version> is the command-line tester (chmod +x it first)."
           # make sure it isn't left as a draft
           gh release edit latest --draft=false --prerelease

@@ -35,9 +35,9 @@ the adapter before this program can.
 
 ## Getting the Mac app
 
-1. On GitHub, open the repo's **Actions** tab, then the latest green **build**
-   run. Download the artifact `HP8903-macos-universal`. It holds
-   `HP8903-mac.zip` (the app) and `hp8903-cli`.
+1. Download `HP8903-mac-<version>.zip` from the
+   [latest release](https://github.com/Sumilator/HP8903/releases/tag/latest).
+   It's rebuilt on every push.
 2. Unzip, move **HP8903.app** to Applications, then clear the download
    quarantine once (the app isn't notarised by Apple):
    ```
