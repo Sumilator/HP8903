@@ -1358,21 +1358,23 @@ void App::drawCrt(const ImVec2& size, bool big) {
     // scale distinct, in soft tints that are easy to tell apart at a glance:
     //   V, mV, dBV                       soft teal
     //   dBu                              sky blue
-    //   dBm, W, mW (power)               amber
+    //   dBm                              amber
+    //   W, mW                            pastel orange
     //   gain dB (after GAIN), x ratio    lilac
     //   distortion/noise (%, ppm, dB)    sage
     //   anything else (load, count)      cream
     // Units and words stay regular in `col`.
     const ImU32 cLevel = IM_COL32(120, 200, 190, 255), cDbu = IM_COL32(140, 180, 230, 255),
-                cPower = IM_COL32(228, 186, 118, 255), cGain = IM_COL32(190, 168, 230, 255),
-                cDist = IM_COL32(176, 204, 144, 255);
+                cPower = IM_COL32(226, 196, 116, 255), cGain = IM_COL32(190, 168, 230, 255),
+                cDist = IM_COL32(176, 204, 144, 255), cWatts = IM_COL32(246, 172, 128, 255);
     struct Seg { std::string t; bool em; ImU32 c; };
     const ImU32 col0 = 0;   // "use the caller's colour"
     auto richSegments = [&](const std::string& line) {
         auto unitColour = [&](const std::string& u, bool gainCtx) -> ImU32 {
             if (u == "V" || u == "mV" || u == "uV" || u == "dBV") return cLevel;
             if (u == "dBu") return cDbu;
-            if (u == "dBm" || u == "W" || u == "mW") return cPower;
+            if (u == "dBm") return cPower;
+            if (u == "W" || u == "mW") return cWatts;
             if (u == "dB") return gainCtx ? cGain : cDist;
             if (u == "%" || u == "ppm") return cDist;
             return figure;
