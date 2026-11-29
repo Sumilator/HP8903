@@ -1299,13 +1299,16 @@ void App::drawCrt(const ImVec2& size, bool big) {
     const ImVec2 p0 = ImGui::GetCursorScreenPos();
     const ImVec2 p1(p0.x + size.x, p0.y + size.y);
 
-    const ImU32 green = IM_COL32(80, 235, 120, 255);
-    const ImU32 greenDim = IM_COL32(52, 165, 88, 255);
-    const ImU32 amber = IM_COL32(255, 176, 64, 255);
+    // HP front panel: cream face, black legends. The LED windows stay dark,
+    // with off-white annunciator labels as on the instrument.
+    const ImU32 green = IM_COL32(22, 22, 22, 255);        // main legend ink (black)
+    const ImU32 greenDim = IM_COL32(72, 70, 66, 255);     // secondary legends
+    const ImU32 amber = IM_COL32(176, 60, 14, 255);       // warnings, legible on cream
+    const ImU32 annOn = IM_COL32(238, 236, 228, 255);     // annunciator label, lit
+    const ImU32 annOff = IM_COL32(150, 148, 142, 255);    // annunciator label, unlit
 
-    // Charcoal display band, as on the instrument.
-    dl->AddRectFilled(p0, p1, IM_COL32(36, 36, 38, 255), 8.0f);
-    dl->AddRect(p0, p1, IM_COL32(60, 60, 64, 255), 8.0f, 0, 1.5f);
+    dl->AddRectFilled(p0, p1, IM_COL32(221, 216, 201, 255), 8.0f);
+    dl->AddRect(p0, p1, IM_COL32(170, 165, 150, 255), 8.0f, 0, 1.5f);
 
     const float W = size.x, H = size.y;
     const float pad = std::max(10.0f, std::min(W, H) * 0.035f);
@@ -1334,7 +1337,7 @@ void App::drawCrt(const ImVec2& size, bool big) {
     float y = p0.y + pad;
     {
         const std::string title = std::string(modelName_) + " AUDIO ANALYZER";
-        textB(true, small * 1.15f, p0.x + pad, y - small * 0.1f, greenDim, title);
+        textB(true, small * 1.15f, p0.x + pad, y - small * 0.1f, green, title);
         if (!connected_)
             text(true, small, p0.x + pad + widthB(small * 1.15f, title) + small * 1.5f, y, amber,
                  "NOT CONNECTED");
@@ -1410,7 +1413,7 @@ void App::drawCrt(const ImVec2& size, bool big) {
                 if (on) dl->AddCircleFilled(ImVec2(ax + dot, ay), dot * 1.8f, ledScale(kLedBloom, 1, 22), 20);
                 dl->AddCircleFilled(ImVec2(ax + dot, ay), dot, on ? kLedOn : IM_COL32(58, 13, 11, 255), 20);
                 if (on) dl->AddCircleFilled(ImVec2(ax + dot * 0.85f, ay - dot * 0.15f), dot * 0.45f, ledScale(kLedCore, 1, 50), 12);
-                textB(true, annSz, ax + dot * 2 + annSz * 0.35f, ay - annSz * 0.55f, on ? green : greenDim,
+                textB(true, annSz, ax + dot * 2 + annSz * 0.35f, ay - annSz * 0.55f, on ? annOn : annOff,
                       annun[i]);
             }
         }
