@@ -1354,22 +1354,25 @@ void App::drawCrt(const ImVec2& size, bool big) {
     };
     // Readout line with the figures emphasised: tokens containing a digit
     // are drawn bold and brighter; units and words stay regular in `col`.
-    // Readout line with the numbers emphasised and colour coded by the kind of
-    // quantity, in soft tints that are easy to tell apart at a glance:
-    //   level (V, dBV, dBu, dBm)         soft teal
-    //   power (W, mW)                    sand
-    //   gain (dB after GAIN, x ratio)    periwinkle
-    //   distortion/noise (%, ppm, dB)    dusty rose
+    // Readout line with the numbers emphasised and colour coded, each dB
+    // scale distinct, in soft tints that are easy to tell apart at a glance:
+    //   V, mV, dBV                       soft teal
+    //   dBu                              sky blue
+    //   dBm, W, mW (power)               amber
+    //   gain dB (after GAIN), x ratio    lilac
+    //   distortion/noise (%, ppm, dB)    sage
     //   anything else (load, count)      cream
     // Units and words stay regular in `col`.
-    const ImU32 cLevel = IM_COL32(132, 198, 194, 255), cPower = IM_COL32(222, 192, 132, 255),
-                cGain = IM_COL32(160, 180, 228, 255), cDist = IM_COL32(222, 166, 178, 255);
+    const ImU32 cLevel = IM_COL32(120, 200, 190, 255), cDbu = IM_COL32(140, 180, 230, 255),
+                cPower = IM_COL32(228, 186, 118, 255), cGain = IM_COL32(190, 168, 230, 255),
+                cDist = IM_COL32(176, 204, 144, 255);
     struct Seg { std::string t; bool em; ImU32 c; };
     const ImU32 col0 = 0;   // "use the caller's colour"
     auto richSegments = [&](const std::string& line) {
         auto unitColour = [&](const std::string& u, bool gainCtx) -> ImU32 {
-            if (u == "V" || u == "mV" || u == "uV" || u == "dBV" || u == "dBu" || u == "dBm") return cLevel;
-            if (u == "W" || u == "mW") return cPower;
+            if (u == "V" || u == "mV" || u == "uV" || u == "dBV") return cLevel;
+            if (u == "dBu") return cDbu;
+            if (u == "dBm" || u == "W" || u == "mW") return cPower;
             if (u == "dB") return gainCtx ? cGain : cDist;
             if (u == "%" || u == "ppm") return cDist;
             return figure;
