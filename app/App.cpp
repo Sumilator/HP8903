@@ -1354,55 +1354,95 @@ void App::drawCrt(const ImVec2& size, bool big) {
     };
     // Readout line with the figures emphasised: tokens containing a digit
     // are drawn bold and brighter; units and words stay regular in `col`.
+    // Readout line with the numbers emphasised and colour coded by the kind of
+    // quantity, in soft tints that are easy to tell apart at a glance:
+    //   level (V, dBV, dBu, dBm)         soft teal
+    //   power (W, mW)                    sand
+    //   gain (dB after GAIN, x ratio)    periwinkle
+    //   distortion/noise (%, ppm, dB)    dusty rose
+    //   anything else (load, count)      cream
+    // Units and words stay regular in `col`.
+    const ImU32 cLevel = IM_COL32(132, 198, 194, 255), cPower = IM_COL32(222, 192, 132, 255),
+                cGain = IM_COL32(160, 180, 228, 255), cDist = IM_COL32(222, 166, 178, 255);
+    struct Seg { std::string t; bool em; ImU32 c; };
+    const ImU32 col0 = 0;   // "use the caller's colour"
     auto richSegments = [&](const std::string& line) {
-        static const char* units[] = {"dB", "dBV", "dBu", "dBm", "V", "mV", "uV", "W", "mW", "%",
-                                      "ppm", "Hz", "kHz", "\u03A9", "rdg/s", "RDG/S"};
-        std::vector<std::pair<std::string, bool>> segs;   // text, emphasised
-        auto push = [&](const std::string& t, bool em) {
-            if (t.empty()) return;
-            if (!segs.empty() && segs.back().second == em) segs.back().first += t;
-            else segs.push_back({t, em});
+        auto unitColour = [&](const std::string& u, bool gainCtx) -> ImU32 {
+            if (u == "V" || u == "mV" || u == "uV" || u == "dBV" || u == "dBu" || u == "dBm") return cLevel;
+            if (u == "W" || u == "mW") return cPower;
+            if (u == "dB") return gainCtx ? cGain : cDist;
+            if (u == "%" || u == "ppm") return cDist;
+            return figure;
         };
-        bool prevFigure = false;
-        size_t i = 0;
-        while (i < line.size()) {
-            const size_t j = line.find(' ', i);
-            std::string tok = line.substr(i, j == std::string::npos ? std::string::npos : j - i);
-            std::string lead, trail;
-            while (!tok.empty() && (tok[0] == '(' || tok[0] == '|')) { lead += tok[0]; tok.erase(0, 1); }
-            while (!tok.empty() && (tok.back() == ')' || tok.back() == ',')) { trail.insert(0, 1, tok.back()); tok.pop_back(); }
-            bool hasDigit = false;
-            for (char c : tok) hasDigit |= (c >= '0' && c <= '9');
-            bool isUnit = false;
-            for (auto* u : units) isUnit |= (tok == u);
-            const bool em = hasDigit;   // only the numbers; units stay regular
-            (void)isUnit; (void)prevFigure;
-            push(lead, false);
-            push(tok, em);
-            push(trail, false);
-            prevFigure = hasDigit || (isUnit && prevFigure);
-            if (j == std::string::npos) break;
-            push(" ", em && false);
+        static const char* units[] = {"dB", "dBV", "dBu", "dBm", "V", "mV", "uV", "W", "mW", "%",
+                                      "ppm", "Hz", "kHz", "\u03A9", "RDGS", "rdgs"};
+        // Tokenise first so a number can look ahead to its unit.
+        struct Tok { std::string lead, body, trail; bool num = false, unit = false; };
+        std::vector<Tok> toks;
+        for (size_t i = 0; i <= line.size();) {
+            const size_t j = std::min(line.find(' ', i), line.size());
+            Tok t;
+            t.body = line.substr(i, j - i);
+            while (!t.body.empty() && (t.body[0] == '(' || t.body[0] == '|')) { t.lead += t.body[0]; t.body.erase(0, 1); }
+            while (!t.body.empty() && (t.body.back() == ')' || t.body.back() == ',')) { t.trail.insert(0, 1, t.body.back()); t.body.pop_back(); }
+            for (char c : t.body) t.num |= (c >= '0' && c <= '9');
+            for (auto* u : units) t.unit |= (t.body == u);
+            toks.push_back(t);
             i = j + 1;
+        }
+        // A number with no unit right after it (MIN 0.0049 MAX ...) takes the
+        // line's last unit.
+        std::string lineUnit;
+        for (auto& t : toks)
+            if (t.unit && t.body != "RDGS" && t.body != "rdgs" && t.body != "\u03A9") lineUnit = t.body;
+        std::vector<Seg> segs;
+        auto push = [&](const std::string& t, bool em, ImU32 c) {
+            if (t.empty()) return;
+            if (!segs.empty() && segs.back().em == em && segs.back().c == c) segs.back().t += t;
+            else segs.push_back({t, em, c});
+        };
+        bool gainCtx = false;
+        for (size_t k = 0; k < toks.size(); ++k) {
+            const Tok& t = toks[k];
+            std::string upper = t.body;
+            for (auto& ch : upper) ch = char(std::toupper((unsigned char)ch));
+            if (upper == "GAIN") gainCtx = true;
+            ImU32 c = figure;
+            if (t.num) {
+                const bool ratio = !t.body.empty() && (unsigned char)t.body[0] == 0xC3;   // "\u00D7" ratio
+                if (ratio) c = cGain;
+                else if (k + 1 < toks.size() && toks[k + 1].unit) c = unitColour(toks[k + 1].body, gainCtx);
+                else if (k + 1 < toks.size() && !toks[k + 1].body.empty() && !toks[k + 1].num) c = figure;
+                else c = unitColour(lineUnit, gainCtx);
+                // a bare number followed by a word (MIN x MAX ...) uses the line unit
+                if (!ratio && k + 1 < toks.size() && !toks[k + 1].unit && !toks[k + 1].num &&
+                    !toks[k + 1].body.empty() && toks[k + 1].body != "\u03A9")
+                    c = unitColour(lineUnit, gainCtx);
+            }
+            push(t.lead, false, col0);
+            push(t.body, t.num, t.num ? c : col0);
+            push(t.trail, false, col0);
+            if (k + 1 < toks.size()) push(" ", false, col0);
         }
         return segs;
     };
     auto richWidth = [&](float sz, const std::string& line) {
         float w = 0;
         for (auto& sg : richSegments(line))
-            w += (sg.second ? hpLayout(hpBold_, sz, hpCaps(sg.first)) : hpLayout(hpReg_, sz, hpCaps(sg.first))).width
+            w += (sg.em ? hpLayout(hpBold_, sz, hpCaps(sg.t)) : hpLayout(hpReg_, sz, hpCaps(sg.t))).width
                  + hpReg_.tracking * sz;
         return w;
     };
     auto rich = [&](bool draw, float sz, float x, float y, ImU32 col, const std::string& line) {
         if (!draw) return;
         for (auto& sg : richSegments(line)) {
-            const std::string t = hpCaps(sg.first);
-            if (sg.second) {
-                hpDraw(dl, hpBold_, sz, ImVec2(x, y), figure, t);
+            const std::string t = hpCaps(sg.t);
+            const ImU32 c = sg.em ? sg.c : col;
+            if (sg.em) {
+                hpDraw(dl, hpBold_, sz, ImVec2(x, y), c, t);
                 x += hpLayout(hpBold_, sz, t).width + hpReg_.tracking * sz;
             } else {
-                hpDraw(dl, hpReg_, sz, ImVec2(x, y), col, t);
+                hpDraw(dl, hpReg_, sz, ImVec2(x, y), c, t);
                 x += hpLayout(hpReg_, sz, t).width + hpReg_.tracking * sz;
             }
         }
