@@ -1323,7 +1323,7 @@ void App::drawCrt(const ImVec2& size, bool big) {
     // Dark panel with cream lettering. Text readouts sit on darker-beige
     // bands, after the grey-beige legend strips on the 8903's front panel.
     const ImU32 green = IM_COL32(232, 225, 204, 255);     // cream ink (main)
-    const ImU32 greenDim = IM_COL32(170, 163, 143, 255);  // cream ink (secondary)
+    const ImU32 greenDim = IM_COL32(190, 183, 163, 255);  // cream ink (secondary, >=4.5:1 on bands)
     const ImU32 amber = IM_COL32(255, 176, 64, 255);      // warnings
     const ImU32 annOn = IM_COL32(238, 236, 228, 255);     // annunciator label, lit
     const ImU32 annOff = IM_COL32(120, 116, 108, 255);    // annunciator label, unlit
@@ -1435,10 +1435,24 @@ void App::drawCrt(const ImVec2& size, bool big) {
         if (running) std::snprintf(r, sizeof r, "RUN  %.1f rdg/s", s.rate);
         else std::snprintf(r, sizeof r, "HOLD");
         text(true, small, p1.x - pad - width(small, r), y, running ? green : amber, r);
+        // Hint: in the big display it fades out a few seconds after the
+        // mouse last moved; in the tab it's a quiet label instead of a
+        // tooltip that would cover the readings.
+        std::string hint;
+        float hintAlpha = 1.0f;
         if (big) {
-            const std::string hint = "Esc back   F full screen";
+            const ImGuiIO& io = ImGui::GetIO();
+            if (io.MouseDelta.x != 0 || io.MouseDelta.y != 0) hintTime_ = ImGui::GetTime();
+            const double age = ImGui::GetTime() - hintTime_;
+            hintAlpha = float(std::clamp(4.0 - age, 0.0, 1.0));
+            hint = "Esc back   F full screen";
+        } else {
+            hint = "double-click for big display";
+        }
+        if (hintAlpha > 0) {
+            const ImU32 hc = (greenDim & 0x00FFFFFF) | (ImU32(hintAlpha * 255) << 24);
             text(true, small * 0.8f, p1.x - pad - width(small * 0.8f, hint) - width(small, r) - small * 2,
-                 y + small * 0.1f, greenDim, hint);
+                 y + small * 0.1f, hc, hint);
         }
         y += small * 1.6f;
     }
@@ -1450,10 +1464,17 @@ void App::drawCrt(const ImVec2& size, bool big) {
         std::vector<std::pair<std::string, ImU32>> lines;
         if (s.n > 1) {
             const Measurement m1 = kMonitorModes[s.cfg.meas].m;
+            // Same resolution and unit as the LED display (4 significant
+            // digits), so the statistics never look more precise than it.
+            auto stat = [&](double v, std::string* u) {
+                std::string d = ledValue(m1, v, u);
+                if (!d.empty() && d[0] == '.') d.insert(0, "0");
+                else if (d.size() > 1 && d[0] == '-' && d[1] == '.') d.insert(1, "0");
+                return d;
+            };
             std::string u;
-            std::string mn = displayValue(m1, s.mn, &u), mx = displayValue(m1, s.mx, &u),
-                        av = displayValue(m1, s.sum / s.n, &u);
-            std::snprintf(b, sizeof b, "MIN %s   MAX %s   AVG %s %s   (%d)", mn.c_str(), mx.c_str(),
+            const std::string mx = stat(s.mx, &u), av = stat(s.sum / s.n, &u), mn = stat(s.mn, &u);
+            std::snprintf(b, sizeof b, "MIN %s   MAX %s   AVG %s %s   %d rdgs", mn.c_str(), mx.c_str(),
                           av.c_str(), u.c_str(), s.n);
             lines.push_back({b, greenDim});
         }
@@ -1473,7 +1494,9 @@ void App::drawCrt(const ImVec2& size, bool big) {
         bandRect(true, bx, footerTop, bandW, h);
         float ly = footerTop;
         for (size_t i = 0; i < lines.size(); ++i) {
-            rich(true, sizes[i], bx, ly, lines[i].second, lines[i].first);
+            // The SOURCE line is settings, not measurements: no emphasis.
+            if (i + 1 == lines.size()) text(true, sizes[i], bx, ly, lines[i].second, lines[i].first);
+            else rich(true, sizes[i], bx, ly, lines[i].second, lines[i].first);
             ly += sizes[i] * 1.35f;
         }
         footerTop -= small * 0.9f;
@@ -1490,10 +1513,10 @@ void App::drawCrt(const ImVec2& size, bool big) {
         text(draw, lab, x, yy, greenDim, label);
         yy += lab * 1.3f;
         const float padIn = digitH * 0.16f;
-        const float annSz = std::max(small * 0.9f, digitH * 0.20f);
+        const float annSz = std::max(small * 1.0f, digitH * 0.30f);   // units legible at a distance
         float colW = 0;
         for (auto& a : annun) colW = std::max(colW, widthB(annSz, a));
-        const float dot = annSz * 0.32f;
+        const float dot = annSz * 0.38f;
         const float annW = cols * (dot * 2 + annSz * 0.35f + colW) + (cols - 1) * annSz * 0.8f;
         const float digitsW = ledDigitsWidth(L, cells);
         const float w = padIn + digitsW + digitH * 0.35f + annW + padIn * 2;
@@ -1561,6 +1584,18 @@ void App::drawCrt(const ImVec2& size, bool big) {
         // Derived figures for the main reading, under the right display, on a band.
         float dy = yy;
         const float colW = std::max(rsz.x, innerW - (rx - x)) - small * 0.9f;
+        // One text size for every readout band: the largest that lets the
+        // longest line of either band fit the column.
+        float bandSz = small * 1.1f * std::max(k, 0.6f);
+        {
+            std::vector<std::string> all = derivedLines(m1, s.v1.valid, s.v1.value,
+                                                        s.cfg.sourceOn ? s.cfg.level : 0, s.cfg.loadOhm);
+            if (s.cfg.meas2 >= 0 && s.cfg.meas2 != s.cfg.meas)
+                for (auto& l : derivedLines(kMonitorModes[s.cfg.meas2].m, s.v2.valid, s.v2.value,
+                                            s.cfg.sourceOn ? s.cfg.level : 0, s.cfg.loadOhm))
+                    all.push_back(l);
+            for (auto& l : all) bandSz = std::min(bandSz, fitRich(bandSz, l, colW));
+        }
         {
             std::vector<std::pair<std::string, ImU32>> lines;
             if (e1 && !s.v1.raw.empty()) lines.push_back({"instrument returned " + s.v1.raw, amber});
@@ -1572,7 +1607,7 @@ void App::drawCrt(const ImVec2& size, bool big) {
                 std::vector<float> sizes;
                 float h = 0;
                 for (auto& l : lines) {
-                    sizes.push_back(fitRich(small * 1.1f * std::max(k, 0.6f), l.first, colW));
+                    sizes.push_back(l.second == amber ? fit(bandSz, l.first, colW) : bandSz);
                     h += sizes.back() * 1.3f;
                 }
                 h -= sizes.back() * 0.3f;
@@ -1587,14 +1622,16 @@ void App::drawCrt(const ImVec2& size, bool big) {
             }
         }
 
-        // Row 2: second reading, smaller, under the left display.
+        // Row 2: second reading under the left display. Its derived figures
+        // go in the right column under the main ones, so the panel fills
+        // evenly. (Row 1 stays exactly as on the instrument.)
         float ly = yy;
         if (s.cfg.meas2 >= 0 && s.cfg.meas2 != s.cfg.meas) {
             const Measurement m2 = kMonitorModes[s.cfg.meas2].m;
             std::string u2;
             bool e2;
             const std::string d2 = valueDigits(m2, s.v2, &u2, &e2);
-            float dh2 = dh * 0.62f;
+            float dh2 = dh * 0.78f;
             for (int it = 0; it < 6; ++it) {
                 const float w2 = display(false, 0, 0, dh2, "", "", rightAnn, 2, "", false).x;
                 if (w2 <= lsz.x) break;
@@ -1604,33 +1641,46 @@ void App::drawCrt(const ImVec2& size, bool big) {
             auto lines2 = derivedLines(m2, s.v2.valid, s.v2.value, s.cfg.sourceOn ? s.cfg.level : 0,
                                        s.cfg.loadOhm);
             if (!lines2.empty()) {
-                const float bw = lsz.x - small * 0.9f, bx = x + small * 0.45f;
+                const float bx = rx + small * 0.45f;
                 std::vector<float> sizes;
                 float h = 0;
                 for (auto& l : lines2) {
-                    sizes.push_back(fitRich(small * 1.05f * std::max(k, 0.6f), l, bw));
+                    sizes.push_back(bandSz);
                     h += sizes.back() * 1.3f;
                 }
                 h -= sizes.back() * 0.3f;
-                ly += small * 0.7f;
-                bandRect(draw, bx, ly, bw, h);
+                float by = std::max(dy, yy) + small * 0.5f;
+                // caption so it's clear which reading these belong to
+                text(draw, small, bx - small * 0.45f, by, greenDim,
+                     std::string(kMonitorModes[s.cfg.meas2].label));
+                by += small * 1.6f;
+                bandRect(draw, bx, by, colW, h);
                 for (size_t i = 0; i < lines2.size(); ++i) {
-                    rich(draw, sizes[i], bx, ly, greenDim, lines2[i]);
-                    ly += sizes[i] * 1.3f;
+                    rich(draw, sizes[i], bx, by, greenDim, lines2[i]);
+                    by += sizes[i] * 1.3f;
                 }
-                ly += small * 0.3f;
+                dy = by + small * 0.3f;
             }
         }
         return std::max(dy, ly) - y;
     };
-    const float need = body(1.0f, false);
+    // Fit the body to the room between header and footer: shrink if needed,
+    // or grow up to 35% to use spare height (row 1 is width-bound anyway).
     const float room = footerTop - y;
-    body(need > room && need > 0 ? room / need : 1.0f, true);
+    float k = 1.0f;
+    for (int it = 0; it < 3; ++it) {
+        const float need = body(k, false);
+        if (need <= 0) break;
+        k = std::clamp(k * room / need, 0.3f, 1.35f);
+    }
+    while (k > 0.3f && body(k, false) > room) k *= 0.97f;
+    body(k, true);
 
     ImGui::InvisibleButton("##panel", size);
-    if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
+    if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
         bigDisplay_ = !bigDisplay_;
-    if (!big) ImGui::SetItemTooltip("Double-click for the big display");
+        hintTime_ = ImGui::GetTime();
+    }
 }
 
 void App::drawMonitor() {
@@ -1688,7 +1738,7 @@ void App::drawMonitor() {
         ImGui::PopStyleColor();
     }
     const float hw = (w - ImGui::GetStyle().ItemSpacing.x) * 0.5f;
-    if (ImGui::Button("Big display", ImVec2(hw, 0))) bigDisplay_ = true;
+    if (ImGui::Button("Big display", ImVec2(hw, 0))) { bigDisplay_ = true; hintTime_ = ImGui::GetTime(); }
     ImGui::SetItemTooltip("Fill the window with the display (F for full screen, Esc to return)");
     ImGui::SameLine();
     if (ImGui::Button("Reset min/max", ImVec2(hw, 0))) {

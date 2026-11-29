@@ -137,6 +137,7 @@ private:
     // Front-panel display (red LED digits + green labels)
     void drawCrt(const ImVec2& size, bool big);
     bool bigDisplay_ = false;
+    double hintTime_ = 0;   // last mouse movement, for fading the big-display hint
     bool fullscreenToggle_ = false;
     struct HpFace {
         ImFont* font = nullptr;
