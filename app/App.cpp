@@ -81,8 +81,15 @@ std::vector<std::string> derivedLines(Measurement m, bool valid, double x,
         case Measurement::AcLevel:
         case Measurement::DistortionLevel:
             if (x > 0) {
-                std::snprintf(b, sizeof b, "%+.2f dBV   %+.2f dBu", 20 * std::log10(x),
-                              20 * std::log10(x / 0.774597));
+                // dBm is power, so it needs a load: the Load setting (600 ohm
+                // gives the 8903's own dBm, which then equals dBu).
+                if (loadOhm > 0)
+                    std::snprintf(b, sizeof b, "%+.2f dBV   %+.2f dBu   %+.2f dBm (%g \u03A9)",
+                                  20 * std::log10(x), 20 * std::log10(x / 0.774597),
+                                  10 * std::log10(x * x / loadOhm / 1e-3), loadOhm);
+                else
+                    std::snprintf(b, sizeof b, "%+.2f dBV   %+.2f dBu", 20 * std::log10(x),
+                                  20 * std::log10(x / 0.774597));
                 out.push_back(b);
             }
             if (m == Measurement::AcLevel && loadOhm > 0) {
@@ -1518,7 +1525,7 @@ void App::drawMonitor() {
         if (ImGui::Combo("Second", &m2, labels2, nModes + 1)) { mon_.meas2 = m2 - 1; changed = true; }
         ImGui::SetItemTooltip("Alternate a second measurement with the main one, e.g. THD+N and AC level.");
         changed |= ImGui::InputDouble("Load (ohm)", &mon_.loadOhm, 0, 0, "%.1f", ImGuiInputTextFlags_EnterReturnsTrue);
-        ImGui::SetItemTooltip("Used for the power figure derived from AC level.");
+        ImGui::SetItemTooltip("Used for the power and dBm figures derived from AC level. 600 ohm gives the 8903's own dBm.");
         if (ImGui::Checkbox("Read frequency counter", &mon_.readCounter)) changed = true;
         helpMarker("Reads the 8903's left display (measured input frequency) with the RL/RR "
                    "codes. Documented for the 8903B; if your 8903A doesn't answer, the app "
